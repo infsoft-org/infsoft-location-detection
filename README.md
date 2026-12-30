@@ -32,7 +32,9 @@ The host app remains responsible for requesting user permissions before initiali
 Use the public [Swift Package Index](https://swiftpackageindex.com/infsoft-org/infsoft-location-detection).
 The package repository points to the published binary framework and is updated with each SDK release.
 
-In Xcode, choose **File > Add Package Dependencies**, enter `https://github.com/infsoft-org/infsoft-location-detection.git`, and select version `1.1.0` or newer.
+In Xcode, choose **File > Add Package Dependencies**, enter `https://github.com/infsoft-org/infsoft-location-detection.git`, and select version `2.0.0` or newer.
+
+The package has two products: `location_detection`, and for an AR view on iOS `location_detection_ar`, which brings `location_detection` along. An app that only locates adds the first one only.
 
 ## Usage
 
@@ -118,6 +120,7 @@ Use ``SdkConfiguration`` to control which sensors are active.
 - ``SdkConfiguration/barometerEnabled``: Enables pressure readings when the device supports barometer data.
 - ``SdkConfiguration/compassEnabled``: Enables compass heading readings when available.
 - ``SdkConfiguration/language``: Language code sent to the backend, this localizes the metadata information.
+- ``SdkConfiguration/photoPositioningEnabled``: Enables the exact position from photos (iOS), see below; off by default.
 - `SdkConfiguration/iBeaconId`: UUID used as constraint for iBeacon ranging, only required to be set, when custom hardware is used.
 
 Disabled sensors are not started and are marked disabled in debug sensor output.
@@ -131,6 +134,7 @@ A location contains:
 - ``UserLocation/latitude`` and ``UserLocation/longitude`` in WGS84 decimal degrees.
 - ``UserLocation/level`` for indoor floor / level selection.
 - ``UserLocation/accuracyInMeters`` with the backend accuracy estimate.
+- ``UserLocation/visualFix`` and ``UserLocation/height`` with an exact position from photos.
 - ``UserLocation/meta`` with building, space, source, timestamp, subscription, and map API key metadata, this is localized to the configured language.
 
 The callback can arrive from SDK work, so dispatch UI updates to the main actor:
@@ -176,9 +180,78 @@ let sources = location.meta.positionSource
 - ``PositionSource/gps``: GPS contributed.
 - ``PositionSource/ble``: BLE beacon ranging contributed.
 - ``PositionSource/uwb``: UWB ranging contributed.
+- ``PositionSource/camera``: The exact position from photos.
 - ``PositionSource/unknown``: No specific source was identified.
 
 The value is exposed as ``PositionSources``, a set of ``PositionSource`` values, because multiple sensors can contribute to a single calculated position.
+
+### Exact Position from Photos
+
+In a building with a LiDAR scan the SDK can find the phone from camera photos, to a few decimeters. It is off by default
+and needs two things: the option ``SdkConfiguration/photoPositioningEnabled`` (with
+``SdkConfiguration/arCameraEnabled``), and the user's consent. The SDK neither asks for the consent nor stores it.
+
+```swift
+UserLocationManager.setPhotoConsent(consentGiven) // your app's own setting, at every start
+let config = SdkConfiguration(apiKey: "YOUR_API_KEY", photoPositioningEnabled: true)
+```
+
+Tell the user to look around slowly while there is no fix: a blank wall or the floor shows nothing to find the phone by.
+
+Photos (1024 x 768, on devices with a LiDAR sensor with their depth) are sent only where the backend knows a scan:
+one after the other until the phone is found, then about every 10 s. They are used for the calculation only, not stored.
+In between ARKit carries the position on, on the phone; the backend is asked every 5 s instead of continuously. Without a
+scan, consent or fix everything works as without the option.
+
+``UserLocationManager/visualFix`` tells whether the phone is found - ``VisualFix/lidar``, ``VisualFix/photo`` or
+``VisualFix/none`` - and ``UserLocationManager/setVisualFixHandler(_:)`` hears of every change:
+
+```swift
+UserLocationManager.setVisualFixHandler { fix in
+    Task { @MainActor in arView.isHidden = fix == .none }
+}
+```
+
+The camera serves one AR session only, and the SDK owns it. An AR view of your app shows
+``UserLocationManager/arSession`` instead of one of its own, and places things with ``UserLocationManager/arAnchor`` -
+or uses the AR package.
+
+In the first 5 s of a session the handler gets a location only from a photo or LiDAR. After that, and as long as there is
+no fix, it gets the usual one.
+
+### AR View
+
+The product `location_detection_ar` (iOS) shows the camera picture with things of the building in their places. It needs
+the exact position from photos; without a fix it hides everything and asks the user to look around.
+
+```swift
+import location_detection_ar
+
+let arView = ArLocationView()
+let pois = ArPoiLayer()
+pois.items = [
+    ArPoi(
+        id: "exit-1",
+        position: ArPosition(lat: 48.1374, lon: 11.5755, level: 0, height: 1.8),
+        title: "Exit", subline: "Main staircase"
+    )
+]
+pois.onTap = { [weak pois] poi in pois?.selectedId = poi.id }
+arView.addLayer(pois)
+```
+
+Heights are meters above the floor of the level. The app brings the data; only what is on the user's floor is shown.
+
+| Layer | Shows |
+| --- | --- |
+| `ArPoiLayer` | Points of interest: the nearest as cards with icon, title, subline and distance, the others as dots |
+| `ArRouteLayer` | A route on the floor |
+| `ArAreaLayer` | Areas on the floor, with a title |
+| `ArBoxLayer` | Boxes: a rectangle with a height, for things or rooms |
+
+- On phones with a LiDAR sensor, things behind a wall are hidden. Turn it off with `arView.hidesBehindWalls = false`.
+- `arView.searchingText` is the hint without a fix; pass it in the user's language, or `nil` for none.
+- Add the view only when it is shown, and remove it when it is not: its drawing takes power.
 
 ### Geofences
 

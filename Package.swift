@@ -11,21 +11,23 @@ let package = Package(
         .library(
             name: "location_detection",
             targets: ["location_detection"]
+        ),
+        // iOS only
+        .library(
+            name: "location_detection_ar",
+            targets: ["location_detection_ar", "location_detection"]
         )
     ],
     targets: [
         .binaryTarget(
             name: "location_detection",
-            url: "https://sdk.infsoft.com/apple/location_detection.1.1.0.xcframework.zip",
-            checksum: "008e6e9825490aa2b540418cc114d084cc6529e71eff483ba5e49fdc219d8b59"
+            url: "https://sdk.infsoft.com/apple/location_detection.2.0.0.xcframework.zip",
+            checksum: "429511126688e309919a887f3e3a70c2cac32f71b5630ca83a9b7757d9e7bd87"
+        ),
+        .binaryTarget(
+            name: "location_detection_ar",
+            url: "https://sdk.infsoft.com/apple/location_detection_ar.2.0.0.xcframework.zip",
+            checksum: "4d2cc92aa473bce5ee3d622b983891db9aeffad41fb50328792f6b499a0cd265"
         )
     ]
 )
-
-
-
-
-
-
-
-
